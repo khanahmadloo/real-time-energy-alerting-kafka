@@ -1,0 +1,101 @@
+version: '3.8'
+
+# This Docker Compose file sets up the core Kafka infrastructure
+# It includes:
+# - Zookeeper (required for Kafka metadata management)
+# - A single Kafka broker (sufficient for local development and learning)
+#
+# This stack will be used by:
+# - Producers (energy sensor data)
+# - ksqlDB (data cleaning and transformation)
+# - Kafka Streams (real-time alerting logic)
+
+services:
+
+  zookeeper:
+    # Zookeeper is responsible for managing Kafka cluster metadata
+    # such as broker registration, leader election, and configuration
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: zookeeper
+
+    # Expose Zookeeper client port
+    ports:
+      - "2181:2181"
+
+    environment:
+      # Port used by Kafka to communicate with Zookeeper
+      ZOOKEEPER_CLIENT_PORT: 2181
+
+      # Basic tick time configuration for Zookeeper
+      ZOOKEEPER_TICK_TIME: 2000
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: kafka
+    depends_on:
+      - zookeeper
+
+    ports:
+      - "9092:9092"
+
+    environment:
+      # Unique broker ID
+      KAFKA_BROKER_ID: 1
+
+      # Zookeeper connection
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+
+      # Define multiple listeners
+      # INTERNAL is used for communication between Docker containers
+      # EXTERNAL is used for communication from the host machine
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:29092,EXTERNAL://0.0.0.0:9092
+
+      # Advertise correct addresses for each listener
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092
+
+      # Map listener names to security protocol
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+
+      # Define which listener is used for inter-broker communication
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+
+     
+
+      # VERY IMPORTANT FOR SINGLE NODE
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+
+
+  producer:
+    # Energy sensor simulator
+    # This service continuously produces sensor events to Kafka
+    build: ./producer
+    container_name: energy-producer
+    depends_on:
+      - kafka
+
+  ksqldb:
+    # ksqlDB server from Confluent Platform
+    image: confluentinc/cp-ksqldb-server:7.5.0
+    container_name: ksqldb
+    depends_on:
+      - kafka
+
+    ports:
+      # Expose ksqlDB REST API
+      - "8088:8088"
+
+    environment:
+      # Kafka bootstrap server inside Docker network
+      KSQL_BOOTSTRAP_SERVERS: kafka:29092
+
+      # Unique service ID for ksqlDB
+      KSQL_KSQL_SERVICE_ID: energy-ksqldb
+
+      # REST listener
+      KSQL_LISTENERS: http://0.0.0.0:8088
+
+      # Auto-create internal topics
+      KSQL_KSQL_LOGGING_PROCESSING_STREAM_AUTO_CREATE: "true"
+      KSQL_KSQL_LOGGING_PROCESSING_TOPIC_AUTO_CREATE: "true" 
